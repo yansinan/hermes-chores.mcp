@@ -17,7 +17,7 @@ from pathlib import Path
 # ==================== 可定制区域 ====================
 
 SERVER_INFO = {
-    "name": "hermes-chores",
+    "name": "mcpChores",
     "version": "1.0.0",
 }
 
