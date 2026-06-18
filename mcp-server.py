@@ -31,42 +31,50 @@ CONTENT_DIR = HERE / "skills"
 # ==================== 内容加载逻辑 ====================
 
 def load_entries(base: Path) -> list[dict]:
-    """扫描 skills/ 下的内容目录，返回条目元信息。"""
+    """递归扫描 skills/ 下的所有子目录，返回条目元信息。"""
     if not base.is_dir():
         return []
 
     entries = []
-    for sub in sorted(base.iterdir()):
-        if not sub.is_dir():
-            continue
-        desc_file = None
-        for name in ("SKILL.md", "index.md", "README.md"):
-            if (sub / name).is_file():
-                desc_file = sub / name
-                break
-        if not desc_file:
-            continue
 
-        text = desc_file.read_text(encoding="utf-8")
-        desc = ""
-        tags = []
-        for line in text.splitlines():
-            if line.startswith("description:"):
-                desc = line.split(":", 1)[1].strip().strip('"').strip("'")
-            if line.startswith("tags:"):
-                raw = line.split(":", 1)[1].strip()
-                if raw.startswith("["):
-                    raw = raw.strip("[]")
-                tags = [t.strip().strip('"').strip("'") for t in raw.split(",") if t.strip()]
-            if line.startswith("---") and desc:
-                break
+    def _scan(dirpath: Path, depth: int = 0):
+        for sub in sorted(dirpath.iterdir()):
+            if not sub.is_dir():
+                continue
 
-        entries.append({
-            "name": sub.name,
-            "description": desc or f"条目: {sub.name}",
-            "path": str(desc_file),
-            "tags": tags,
-        })
+            # 如果这个目录本身有 SKILL.md 则作为条目收录
+            desc_file = None
+            for name in ("SKILL.md", "index.md", "README.md"):
+                if (sub / name).is_file():
+                    desc_file = sub / name
+                    break
+
+            if desc_file:
+                text = desc_file.read_text(encoding="utf-8")
+                desc = ""
+                tags = []
+                for line in text.splitlines():
+                    if line.startswith("description:"):
+                        desc = line.split(":", 1)[1].strip().strip('"').strip("'")
+                    if line.startswith("tags:"):
+                        raw = line.split(":", 1)[1].strip()
+                        if raw.startswith("["):
+                            raw = raw.strip("[]")
+                        tags = [t.strip().strip('"').strip("'") for t in raw.split(",") if t.strip()]
+                    if line.startswith("---") and desc:
+                        break
+
+                entries.append({
+                    "name": sub.name,
+                    "description": desc or f"条目: {sub.name}",
+                    "path": str(desc_file),
+                    "tags": tags,
+                })
+            else:
+                # 没有 SKILL.md 则继续递归扫描子目录（支持分类目录）
+                _scan(sub, depth + 1)
+
+    _scan(base)
     return entries
 
 
