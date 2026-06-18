@@ -1,19 +1,29 @@
 # hermes-chores.mcp
 
+Hermes 日常运维 — 通过 MCP 协议暴露为可调用的工具。
+
 Fork 自 [template.mcp](https://github.com/yansinan/template.mcp)。
 
 ## 目录结构
 
 ```
 hermes-chores.mcp/
-├── mcp-server.py      # Stdio MCP 服务器骨架
-├── PRINCIPLES.md      # 仓库基本原则
-├── AGENTS.md          # AI Agent 工作指南
-├── skills/            # MCP 工具暴露的内容目录
+├── mcp-server.py      # Stdio MCP 服务器
+├── skills/            # ← git submodule → yansinan/mcp.skills
 ├── scripts/           # 辅助脚本
 ├── configs/           # 参考配置
 ├── docs/              # 文档与笔记
+├── PRINCIPLES.md
+├── AGENTS.md
 └── README.md
+```
+
+MCP 工具暴露的内容存储在 `skills/`（`yansinan/mcp.skills` 子模块）。
+
+## 更新 skills
+
+```bash
+git submodule update --remote skills
 ```
 
 ## 快速开始
