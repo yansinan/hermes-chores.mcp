@@ -26,6 +26,16 @@ MCP 工具暴露的内容存储在 `skills/`（`yansinan/mcp.skills` 子模块�
 git submodule update --remote skills
 ```
 
+## tools/call 参数（附件通道）
+
+无参数返回 SKILL.md 正文；技能目录下的其它文件（references/ scripts/ templates/）都算附件：
+
+| 参数 | 返回 |
+|---|---|
+| `{"list": true}` | 附件清单（相对路径 + 字节数） |
+| `{"file": "references/x.md"}` | 附件正文（可只写文件名；`../` 越界会被拦） |
+| `{"grep": "正则"}` | 附件内容检索，返回「路径:行号: 内容」（最多 60 行） |
+
 ## 快速开始
 
 ### 注册到 LiteLLM
