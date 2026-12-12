@@ -64,11 +64,16 @@ def load_entries(base: Path) -> list[dict]:
                     if line.startswith("---") and desc:
                         break
 
+                # references/*.md 作为该技能的可选附加文件，通过 tools/call 的 file 参数取回。
+                refs_dir = sub / "references"
+                refs = sorted(p.name for p in refs_dir.glob("*.md")) if refs_dir.is_dir() else []
+
                 entries.append({
                     "name": sub.name,
                     "description": desc or f"条目: {sub.name}",
                     "path": str(desc_file),
                     "tags": tags,
+                    "refs": refs,
                 })
             else:
                 # 没有 SKILL.md 则继续递归扫描子目录（支持分类目录）
@@ -76,6 +81,31 @@ def load_entries(base: Path) -> list[dict]:
 
     _scan(base)
     return entries
+
+
+def _tool_schema(refs: list[str]) -> dict:
+    """构造工具 inputSchema。
+
+    出处：MCP 规范 2025-11-25 «Tools» — `inputSchema` 是 "JSON Schema defining expected
+    parameters"，工具通过 tools/call 的 `arguments` 对象传参；无参数工具推荐写
+    `{"type": "object", "additionalProperties": false}`。
+    https://modelcontextprotocol.io/specification/2025-11-25/server/tools
+    """
+    if not refs:
+        return {"type": "object", "additionalProperties": False}
+    # 工具列表每轮都进模型上下文，附件名只列前几个，控制在百字符级；
+    # 传错名字时 handle_call_tool 会返回完整清单。
+    shown = "、".join(refs[:5]) + (f" 等 {len(refs)} 个" if len(refs) > 5 else "")
+    return {
+        "type": "object",
+        "properties": {
+            "file": {
+                "type": "string",
+                "description": f"读取本技能的附加参考文件（{shown}）；留空返回 SKILL.md 正文。",
+            }
+        },
+        "additionalProperties": False,
+    }
 
 
 def handle_list_tools() -> dict:
@@ -86,17 +116,18 @@ def handle_list_tools() -> dict:
         tools.append({
             "name": e["name"],
             "description": e["description"],
-            "inputSchema": {
-                "type": "object",
-                "properties": {},
-                "required": [],
-            },
+            # 出处同上：schema 必须携带 name/description/inputSchema 三字段
+            "inputSchema": _tool_schema(e.get("refs") or []),
         })
     return {"tools": tools}
 
 
 def handle_call_tool(name: str, arguments: dict) -> dict:
-    """调用指定工具，返回技能内容。"""
+    """调用指定工具，返回技能内容。
+
+    arguments 来自 tools/call 的 `arguments` 对象（MCP 规范 2025-11-25 «Tools» —
+    "Calling Tools"）；无参数时为空对象。传 `file` 时返回 references/ 下对应附件。
+    """
     entries = load_entries(CONTENT_DIR)
     matched = None
     for e in entries:
@@ -107,6 +138,22 @@ def handle_call_tool(name: str, arguments: dict) -> dict:
         return {"content": [{"type": "text", "text": f"技能 '{name}' 未找到"}], "isError": True}
 
     path = Path(matched["path"])
+    wanted = ""
+    if isinstance(arguments, dict):
+        wanted = str(arguments.get("file") or "").strip()
+
+    if wanted:
+        refs_root = (path.parent / "references").resolve()
+        target = (refs_root / wanted).resolve()
+        # 阻止 ../ 或符号链接把读取范围带出 references/（规范 "Security Considerations: Validate all tool inputs"）
+        if not target.is_relative_to(refs_root) or not target.is_file():
+            avail = "、".join(matched.get("refs") or []) or "（无附加文件）"
+            return {
+                "content": [{"type": "text", "text": f"附件 '{wanted}' 不存在。可用：{avail}"}],
+                "isError": True,
+            }
+        return {"content": [{"type": "text", "text": target.read_text(encoding="utf-8")}]}
+
     text = path.read_text(encoding="utf-8")
     return {"content": [{"type": "text", "text": text}]}
 
