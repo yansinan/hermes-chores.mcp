@@ -11,6 +11,7 @@ hermes-chores.mcp MCP Server — Hermes 日常运维工具集。
 """
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -111,6 +112,10 @@ def _tool_schema(files: list[str]) -> dict:
                 "type": "boolean",
                 "description": "true = 只返回本技能全部附件清单（路径 + 字节数），不返回正文。",
             },
+            "grep": {
+                "type": "string",
+                "description": "正则搜索本技能全部附件内容，返回「路径:行号: 内容」（最多 60 行）。",
+            },
         },
         "additionalProperties": False,
     }
@@ -128,6 +133,35 @@ def handle_list_tools() -> dict:
             "inputSchema": _tool_schema(e.get("files") or []),
         })
     return {"tools": tools}
+
+
+def _grep(skill_dir: Path, files: list[str], pattern: str, limit: int = 60) -> dict:
+    """在附件里按正则搜行，返回「路径:行号: 内容」。
+
+    输入校验与错误回传按 MCP 规范 2025-11-25 «Tools» 的 Tool Execution Errors（isError: true）。
+    """
+    try:
+        rx = re.compile(pattern)
+    except re.error as exc:
+        return {"content": [{"type": "text", "text": f"正则无效：{exc}"}], "isError": True}
+    hits, scanned = [], 0
+    for rel in files:
+        try:
+            lines = (skill_dir / rel).read_text(encoding="utf-8").splitlines()
+        except (UnicodeDecodeError, OSError):
+            continue
+        scanned += 1
+        for i, line in enumerate(lines, 1):
+            if rx.search(line):
+                hits.append(f"{rel}:{i}: {line.strip()[:200]}")
+                if len(hits) >= limit:
+                    break
+        if len(hits) >= limit:
+            break
+    if not hits:
+        return {"content": [{"type": "text", "text": f"未命中（grep={pattern}，扫描 {scanned} 个文本附件）"}]}
+    tail = "（已达上限，缩小正则再看）" if len(hits) >= limit else ""
+    return {"content": [{"type": "text", "text": f"命中 {len(hits)} 行{tail}\n" + "\n".join(hits)}]}
 
 
 def handle_call_tool(name: str, arguments: dict) -> dict:
@@ -159,6 +193,10 @@ def handle_call_tool(name: str, arguments: dict) -> dict:
         lines = [f"{f}\t{(skill_dir / f).stat().st_size} B" for f in files]
         head = f"本技能附件共 {len(files)} 个（用 {{\"file\": \"<路径>\"}} 读取）："
         return {"content": [{"type": "text", "text": head + "\n" + "\n".join(lines)}]}
+
+    pattern = str(arguments.get("grep") or "").strip() if isinstance(arguments, dict) else ""
+    if pattern:
+        return _grep(skill_dir, files, pattern)
 
     wanted = str(arguments.get("file") or "").strip() if isinstance(arguments, dict) else ""
     if wanted:
